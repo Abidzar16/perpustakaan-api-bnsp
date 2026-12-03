@@ -1,0 +1,200 @@
+// Tes integrasi ke database sungguhan. Data tes dibuat sendiri dan dihapus di akhir.
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import request from "supertest";
+import { app } from "../src/app.js";
+import { prisma } from "../src/db.js";
+
+const run = Date.now();
+const memberEmail = `tes-${run}@perpus.test`;
+let adminToken = "";
+let memberToken = "";
+let books: { id: number }[] = []; // 4 buku stok 5, 1 buku stok 0
+
+const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
+const borrow = (bookId: number) => request(app).post("/loans").set(auth(memberToken)).send({ bookId });
+
+before(async () => {
+  const a = await request(app).post("/auth/login").send({ email: "admin@perpus.test", password: "admin123" });
+  adminToken = a.body.token;
+
+  await request(app).post("/auth/register").send({ name: "Tes", email: memberEmail, password: "rahasia123" });
+  const m = await request(app).post("/auth/login").send({ email: memberEmail, password: "rahasia123" });
+  memberToken = m.body.token;
+
+  for (let i = 0; i < 5; i++) {
+    const r = await request(app)
+      .post("/books")
+      .set(auth(adminToken))
+      .send({ title: `Buku Tes ${run} ${i}`, author: "Tes", isbn: `TES-${run}-${i}`, stock: i === 4 ? 0 : 5 });
+    books.push(r.body);
+  }
+});
+
+after(async () => {
+  const testUsers = { email: { startsWith: `tes-${run}` } };
+  await prisma.loan.deleteMany({ where: { user: testUsers } });
+  await prisma.user.deleteMany({ where: testUsers });
+  await prisma.book.deleteMany({ where: { isbn: { startsWith: `TES-${run}-` } } });
+  await prisma.$disconnect();
+});
+
+describe("auth", () => {
+  it("login berhasil mengembalikan token", async () => {
+    const r = await request(app).post("/auth/login").send({ email: "admin@perpus.test", password: "admin123" });
+    assert.equal(r.status, 200);
+    assert.ok(r.body.token);
+  });
+
+  it("login gagal dengan password salah (401)", async () => {
+    const r = await request(app).post("/auth/login").send({ email: "admin@perpus.test", password: "salah" });
+    assert.equal(r.status, 401);
+    assert.ok(r.body.message);
+  });
+});
+
+describe("books", () => {
+  it("MEMBER ditolak 403 pada POST /books", async () => {
+    const r = await request(app)
+      .post("/books")
+      .set(auth(memberToken))
+      .send({ title: "x", author: "x", isbn: "x", stock: 1 });
+    assert.equal(r.status, 403);
+  });
+});
+
+describe("loans", () => {
+  it("pinjam berhasil: stok turun 1, jatuh tempo 7 hari", async () => {
+    const r = await borrow(books[0].id);
+    assert.equal(r.status, 201);
+    const days = (new Date(r.body.dueAt).getTime() - new Date(r.body.borrowedAt).getTime()) / 86400000;
+    assert.ok(Math.abs(days - 7) < 0.01);
+    assert.equal((await prisma.book.findUnique({ where: { id: books[0].id } }))!.stock, 4);
+  });
+
+  it("pinjam gagal 409 saat stok 0", async () => {
+    const r = await borrow(books[4].id);
+    assert.equal(r.status, 409);
+  });
+
+  it("pinjam ke-4 yang masih aktif ditolak 409", async () => {
+    // pinjaman aktif: buku 0 (dari tes sebelumnya) + buku 1 + buku 2 = 3
+    assert.equal((await borrow(books[1].id)).status, 201);
+    assert.equal((await borrow(books[2].id)).status, 201);
+    const r = await borrow(books[3].id);
+    assert.equal(r.status, 409);
+    assert.match(r.body.message, /3/);
+  });
+
+  it("kembalikan buku: stok naik 1, returnedAt terisi", async () => {
+    const mine = await request(app).get("/loans/me").set(auth(memberToken));
+    const loan = mine.body.find((l: { bookId: number }) => l.bookId === books[0].id);
+    const r = await request(app).post(`/loans/${loan.id}/return`).set(auth(memberToken));
+    assert.equal(r.status, 200);
+    assert.ok(r.body.returnedAt);
+    assert.equal((await prisma.book.findUnique({ where: { id: books[0].id } }))!.stock, 5);
+  });
+
+  it("6 pinjaman paralel: tepat 3 berhasil (BR-01 tahan race)", async () => {
+    const mine = await request(app).get("/loans/me").set(auth(memberToken));
+    for (const l of mine.body.filter((l: { returnedAt: string | null }) => !l.returnedAt)) {
+      await request(app).post(`/loans/${l.id}/return`).set(auth(memberToken));
+    }
+    const rs = await Promise.all([0, 1, 2, 3, 0, 1].map((i) => borrow(books[i].id)));
+    assert.equal(rs.filter((r) => r.status === 201).length, 3);
+    assert.equal(await prisma.loan.count({ where: { user: { email: memberEmail }, returnedAt: null } }), 3);
+  });
+});
+
+// Anggota kedua: anggota pertama sudah memakai 3 pinjaman aktif di atas.
+describe("hapus buku (FR-06)", () => {
+  let token2 = "";
+  let n = 0;
+  const newBook = async (stock: number) =>
+    (
+      await request(app)
+        .post("/books")
+        .set(auth(adminToken))
+        .send({ title: `Buku Hapus ${run} ${n}`, author: "Tes", isbn: `TES-${run}-h${n++}`, stock })
+    ).body as { id: number };
+  const borrow2 = (bookId: number) => request(app).post("/loans").set(auth(token2)).send({ bookId });
+  const del = (bookId: number) => request(app).delete(`/books/${bookId}`).set(auth(adminToken));
+
+  before(async () => {
+    const email = `tes-${run}-b@perpus.test`;
+    await request(app).post("/auth/register").send({ name: "Tes B", email, password: "rahasia123" });
+    token2 = (await request(app).post("/auth/login").send({ email, password: "rahasia123" })).body.token;
+  });
+
+  it("hapus dan pinjam bersamaan: hanya 409+201 atau 204+404", async () => {
+    for (let i = 0; i < 20; i++) {
+      const book = await newBook(1);
+      const [d, b] = await Promise.all([del(book.id), borrow2(book.id)]);
+      const outcome = `${d.status}+${b.status}`;
+      assert.ok(["409+201", "204+404"].includes(outcome), `run ${i}: hapus+pinjam = ${outcome}`);
+      if (b.status === 201) {
+        await request(app).post(`/loans/${b.body.id}/return`).set(auth(token2));
+        assert.equal((await del(book.id)).status, 204);
+      }
+    }
+  });
+
+  it("409 saat masih dipinjam, 204 setelah dikembalikan, lalu 404", async () => {
+    const book = await newBook(2);
+    const loan = await borrow2(book.id);
+    assert.equal((await del(book.id)).status, 409);
+    await request(app).post(`/loans/${loan.body.id}/return`).set(auth(token2));
+    assert.equal((await del(book.id)).status, 204);
+    assert.equal((await del(book.id)).status, 404);
+  });
+
+  it("FR-08: anggota lain tidak boleh mengembalikan pinjaman orang lain (403)", async () => {
+    const mine = await request(app).get("/loans/me").set(auth(memberToken));
+    const r = await request(app).post(`/loans/${mine.body[0].id}/return`).set(auth(token2));
+    assert.equal(r.status, 403);
+  });
+});
+
+describe("endpoint lain", () => {
+  it("FR-01: register membuat MEMBER (201), email ganda 409", async () => {
+    const body = { name: "Tes C", email: `tes-${run}-c@perpus.test`, password: "rahasia123" };
+    const r = await request(app).post("/auth/register").send(body);
+    assert.equal(r.status, 201);
+    assert.equal(r.body.role, "MEMBER");
+    assert.equal((await request(app).post("/auth/register").send(body)).status, 409);
+  });
+
+  it("FR-03: cari judul tidak peka huruf besar-kecil", async () => {
+    const r = await request(app).get("/books").query({ q: `bUKU tES ${run} 3` }).set(auth(memberToken));
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.map((b: { id: number }) => b.id), [books[3].id]);
+  });
+
+  it("FR-05: ubah buku 200, id tidak ada 404", async () => {
+    const data = { title: `Buku Tes ${run} 4 edisi 2`, author: "Tes", isbn: `TES-${run}-4`, stock: 2 };
+    const r = await request(app).put(`/books/${books[4].id}`).set(auth(adminToken)).send(data);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.title, data.title);
+    assert.equal(r.body.stock, 2);
+    const missing = await request(app).put("/books/999999999").set(auth(adminToken)).send(data);
+    assert.equal(missing.status, 404);
+  });
+
+  it("FR-10: laporan buku populer berisi bookId, title, totalLoans (number)", async () => {
+    const r = await request(app).get("/reports/popular-books").set(auth(adminToken));
+    assert.equal(r.status, 200);
+    assert.ok(r.body.length >= 1 && r.body.length <= 10);
+    const row = r.body[0];
+    assert.deepEqual(Object.keys(row).sort(), ["bookId", "title", "totalLoans"]);
+    assert.equal(typeof row.totalLoans, "number");
+  });
+
+  it("NFR-04: tanpa token 401, body tidak valid 400, keduanya { message }", async () => {
+    const noToken = await request(app).get("/books");
+    assert.equal(noToken.status, 401);
+    assert.ok(noToken.body.message);
+    const invalid = await request(app).post("/auth/register").send({ email: "bukan-email" });
+    assert.equal(invalid.status, 400);
+    assert.ok(invalid.body.message);
+  });
+});
