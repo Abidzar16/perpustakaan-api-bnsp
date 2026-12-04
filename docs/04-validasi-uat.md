@@ -410,7 +410,7 @@ dbq "SELECT count(*) FROM loans WHERE book_id = $B"
 | Gagal | 0 |
 | Tanggal pelaksanaan | 2026-11-28 (UAT-00..UAT-29), 2026-12-04 (UAT-30..UAT-38) |
 
-Uji otomatis pendukung: `npm test` (`tests/api.test.ts`). Hasil pada 2026-11-28: 16 tes, 5 suite, 16 lulus, 0 gagal. Hasil pada 2026-12-04, setelah perbaikan isu SRS v2.0: 25 tes, 6 suite, 25 lulus, 0 gagal. UAT-30..UAT-38 dijalankan sekali dengan skrip 4.9 terhadap database lokal pada 2026-12-04. Kolom "Hasil aktual" diisi dari satu kali menjalankan skrip curl bagian 4 oleh pengembang pada 2026-11-28, terhadap database yang baru di-setup. Ini simulasi UAT. Perwakilan pengguna dan penyetuju adalah tokoh fiktif, jadi tidak ada sesi UAT bersama pengguna sungguhan.
+Uji otomatis pendukung: `npm test` (`tests/api.test.ts`). Hasil pada 2026-11-28: 16 tes, 5 suite, 16 lulus, 0 gagal. Hasil pada 2026-12-04, setelah perbaikan isu SRS v2.0: 27 tes, 6 suite, 27 lulus, 0 gagal. UAT-30..UAT-38 dijalankan sekali dengan skrip 4.9 terhadap database lokal pada 2026-12-04. Kolom "Hasil aktual" diisi dari satu kali menjalankan skrip curl bagian 4 oleh pengembang pada 2026-11-28, terhadap database yang baru di-setup. Ini simulasi UAT. Perwakilan pengguna dan penyetuju adalah tokoh fiktif, jadi tidak ada sesi UAT bersama pengguna sungguhan.
 
 | Peran | Nama | Tanda tangan | Tanggal |
 |---|---|---|---|

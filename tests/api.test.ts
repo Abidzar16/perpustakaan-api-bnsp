@@ -313,6 +313,68 @@ describe("perbaikan isu SRS v2.0", () => {
     await giveBack(freshLoan.id, token3);
   });
 
+  it("FR-12.2 dan FR-12.4: urutan lewat jatuh tempo, urutan default, dan tampilan selesai", async () => {
+    const a = await newBook(1);
+    const b = await newBook(1);
+    const loanA = (await borrow3(a.id)).body;
+    const loanB = (await borrow3(b.id)).body;
+    const day = 86400000;
+    // A lewat 3 hari, B lewat 1 hari: A harus muncul lebih dulu (jatuh tempo paling lama).
+    await prisma.loan.update({ where: { id: loanA.id }, data: { dueAt: new Date(Date.now() - 3 * day) } });
+    await prisma.loan.update({ where: { id: loanB.id }, data: { dueAt: new Date(Date.now() - 1 * day) } });
+
+    const get = async (status?: string) =>
+      (await request(app).get("/loans").query(status ? { status } : {}).set(auth(adminToken))).body as {
+        id: number;
+        dueAt: string;
+        returnedAt: string | null;
+      }[];
+
+    const overdue = await get("overdue");
+    const dues = overdue.map((l) => new Date(l.dueAt).getTime());
+    assert.deepEqual(dues, [...dues].sort((x, y) => x - y), "lewat jatuh tempo diurutkan dari jatuh tempo paling lama");
+    assert.ok(overdue.findIndex((l) => l.id === loanA.id) < overdue.findIndex((l) => l.id === loanB.id));
+
+    for (const view of [undefined, "active", "returned"]) {
+      const ids = (await get(view)).map((l) => l.id);
+      assert.deepEqual(ids, [...ids].sort((x, y) => y - x), `tampilan ${view ?? "semua"} diurutkan dari terbaru`);
+    }
+
+    await giveBack(loanA.id, token3);
+    await giveBack(loanB.id, token3);
+    const returned = await get("returned");
+    assert.ok(returned.length > 0 && returned.every((l) => l.returnedAt !== null));
+    assert.ok(returned.some((l) => l.id === loanA.id) && returned.some((l) => l.id === loanB.id));
+    assert.ok(!(await get("active")).some((l) => l.id === loanA.id || l.id === loanB.id));
+  });
+
+  it("FR-06.3: buku yang dihapus tetap dihitung dalam laporan buku populer", async () => {
+    // Buat buku ini menjadi yang paling sering dipinjam, lalu hapus. Laporan harus tetap memuatnya.
+    const top = (await request(app).get("/reports/popular-books").set(auth(adminToken))).body as { totalLoans: number }[];
+    const target = (top[0]?.totalLoans ?? 0) + 1;
+    const book = await newBook(1);
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: `tes-${run}-d@perpus.test` } });
+    const past = new Date(Date.now() - 86400000);
+    await prisma.loan.createMany({
+      data: Array.from({ length: target }, () => ({
+        userId: user.id,
+        bookId: book.id,
+        borrowedAt: past,
+        dueAt: past,
+        returnedAt: past,
+      })),
+    });
+    assert.equal((await request(app).delete(`/books/${book.id}`).set(auth(adminToken))).status, 204);
+
+    const report = (await request(app).get("/reports/popular-books").set(auth(adminToken))).body as {
+      bookId: number;
+      totalLoans: number;
+    }[];
+    const row = report.find((r) => r.bookId === book.id);
+    assert.ok(row, "buku yang dihapus tetap muncul di laporan");
+    assert.equal(row.totalLoans, target);
+  });
+
   it("FR-06.3: hapus buku menyimpan riwayat pinjaman; buku hilang dari katalog, ubah dan pinjam 404", async () => {
     const book = await newBook(1);
     const loan = (await borrow3(book.id)).body;

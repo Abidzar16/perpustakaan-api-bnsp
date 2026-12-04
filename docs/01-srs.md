@@ -614,7 +614,7 @@ Setiap kebutuhan fungsional terhubung ke use case, aturan bisnis, diagram, dan s
 | NFR-06 Integritas data | UAT-20 |
 | NFR-07 Dokumentasi | UAT-00 |
 
-Sub-kebutuhan berikut hanya diuji oleh uji otomatis, belum oleh skenario UAT: FR-06.4 (uji "409 saat masih dipinjam, 204 setelah dikembalikan, lalu 404"), FR-06.5 untuk mengubah dan meminjam buku yang dihapus, dan FR-12.5. Yang belum diuji sama sekali: urutan daftar di FR-12.4, tampilan "selesai" di FR-12.2, dan bagian FR-06.3 bahwa buku yang dihapus tetap dihitung dalam laporan. Bagian terakhir ini dipenuhi oleh rancangan laporan di 02-arsitektur.md, yang menghitung semua peminjaman tanpa melihat status hapus buku.
+Sub-kebutuhan berikut hanya diuji oleh uji otomatis, belum oleh skenario UAT: FR-06.4 (uji "409 saat masih dipinjam, 204 setelah dikembalikan, lalu 404"), FR-06.5 untuk mengubah dan meminjam buku yang dihapus, FR-12.5, urutan daftar di FR-12.4 dan tampilan "selesai" di FR-12.2 (uji "urutan lewat jatuh tempo, urutan default, dan tampilan selesai"), serta bagian FR-06.3 bahwa buku yang dihapus tetap dihitung dalam laporan (uji "buku yang dihapus tetap dihitung dalam laporan buku populer"). Kedua uji terakhir ditambahkan pada 4 Desember 2026 dan terbukti gagal saat urutan jatuh tempo dibalik atau laporan menyaring buku yang dihapus. Tidak ada lagi sub-kebutuhan yang belum diuji sama sekali.
 
 ## 8. Isu terbuka dan penyelesaiannya
 

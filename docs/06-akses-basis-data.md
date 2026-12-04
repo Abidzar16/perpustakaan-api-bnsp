@@ -405,16 +405,18 @@ Perintah: `npm test`.
 | perbaikan isu SRS v2.0 | dua permintaan bersamaan atas judul yang sama, tepat satu berhasil | BR-06, kunci baris user |
 | perbaikan isu SRS v2.0 | petugas mencatat pengembalian pinjaman anggota (200, stok naik) | FR-08.7 |
 | perbaikan isu SRS v2.0 | petugas melihat semua peminjaman dan yang lewat jatuh tempo; anggota ditolak 403 | FR-12, FR-11 |
+| perbaikan isu SRS v2.0 | urutan lewat jatuh tempo, urutan default, dan tampilan selesai | FR-12.2, FR-12.4 |
+| perbaikan isu SRS v2.0 | buku yang dihapus tetap dihitung dalam laporan buku populer | FR-06.3, FR-10 |
 | perbaikan isu SRS v2.0 | hapus buku menyimpan riwayat pinjaman; buku hilang dari katalog, ubah dan pinjam 404 | FR-06.3 |
 
 Hapus buku dan pinjam buku sama-sama mengunci baris buku (`SELECT id FROM books WHERE id = ... FOR UPDATE`) di awal transaksi. Kedua proses jadi antre. Sebelum kunci ini ditambahkan, tes "hapus dan pinjam bersamaan" gagal dengan hasil `204+409`: buku sudah terhapus, tetapi peminjam mendapat pesan "Stok buku habis", bukan 404.
 
-Hasil nyata `npm test` (2026-12-04, setelah perbaikan isu SRS v2.0; dijalankan 4 kali, hasil sama):
+Hasil nyata `npm test` (2026-12-04, setelah perbaikan isu SRS v2.0 dan dua tes tambahan; dijalankan 3 kali, hasil sama):
 
 ```
-# tests 25
+# tests 27
 # suites 6
-# pass 25
+# pass 27
 # fail 0
 # cancelled 0
 # skipped 0
@@ -442,4 +444,5 @@ Ini hasil uji pengembang. Kolom "Lulus/Gagal" resmi di dokumen UAT diisi dalam s
 
 - Pinjam paralel (UAT-20) diuji lewat skrip curl, bukan `npm test`.
 - Hapus buku dengan riwayat pinjaman (FR-06.3): sejak 2026-12-04 diuji otomatis ("hapus buku menyimpan riwayat pinjaman") dan lewat skrip UAT-38.
+- Dua tes tambahan (urutan dan tampilan FR-12, laporan setelah hapus buku) diperiksa dengan sengaja merusak kodenya: membalik urutan jatuh tempo dan menyaring buku terhapus dari laporan. Keduanya gagal seperti seharusnya, lalu kode dikembalikan.
 - Batas atas 3 pinjaman pada permintaan paralel dari anggota yang sama: diuji oleh tes "6 pinjaman paralel" (lihat bagian "Operasi data").
