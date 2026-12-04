@@ -1,0 +1,48 @@
+@startuml class
+skinparam style strictuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 13
+skinparam classAttributeIconSize 0
+title Class Diagram Domain API Perpustakaan
+
+class Pengguna {
+  - id : Integer
+  - nama : String
+  - email : String {unique}
+  - kataSandiHash : String
+  - peran : Peran
+  - dibuatPada : DateTime
+}
+
+class Buku {
+  - id : Integer
+  - judul : String
+  - pengarang : String
+  - isbn : String {unique}
+  - stok : Integer {stok >= 0}
+  - dibuatPada : DateTime
+  - dihapusPada : DateTime [0..1]
+  + kurangiStok() : void
+  + tambahStok() : void
+}
+
+class Peminjaman {
+  - id : Integer
+  - waktuPinjam : DateTime
+  - jatuhTempo : DateTime
+  - waktuKembali : DateTime [0..1]
+  + isAktif() : Boolean
+  + kembalikan() : void
+}
+
+enum Peran <<enumeration>> {
+  ADMIN
+  MEMBER
+}
+
+Pengguna "1" -- "0..*" Peminjaman : meminjam >
+Buku "1" -- "0..*" Peminjaman : dipinjam dalam >
+Pengguna ..> Peran
+@enduml

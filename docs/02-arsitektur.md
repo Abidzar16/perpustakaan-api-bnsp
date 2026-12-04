@@ -23,7 +23,7 @@ Lapisan dan tanggung jawabnya:
 | Entri | `src/server.ts` | Membaca `PORT`, menjalankan `app.listen`. |
 | Aplikasi | `src/app.ts` | Memasang `express.json()`, Swagger UI `/docs`, router, dan satu error handler. |
 | Keamanan | `src/auth.ts` | `requireLogin` memeriksa JWT. `requireRole` memeriksa role. `signToken` membuat JWT 1 jam. |
-| Route (logika bisnis) | `src/routes/auth.ts`, `books.ts`, `loans.ts`, `reports.ts` | Validasi input dengan zod, aturan bisnis BR-01..BR-04, panggilan Prisma. |
+| Route (logika bisnis) | `src/routes/auth.ts`, `books.ts`, `loans.ts`, `reports.ts` | Validasi input dengan zod, aturan bisnis BR-01..BR-06, panggilan Prisma. |
 | Akses data | `src/db.ts` | Satu `PrismaClient` yang memakai `DATABASE_URL` (`app_user`). |
 | Penyimpanan | PostgreSQL 16 | Tabel `users`, `books`, `loans`, index, foreign key. |
 
@@ -59,7 +59,7 @@ flowchart LR
     M["auth.ts<br/>requireLogin, requireRole, signToken"]
     R1["routes/auth.ts<br/>register, login"]
     R2["routes/books.ts<br/>CRUD buku"]
-    R3["routes/loans.ts<br/>pinjam, kembali, pinjaman saya"]
+    R3["routes/loans.ts<br/>pinjam, kembali, pinjaman saya, pantau"]
     R4["routes/reports.ts<br/>buku populer"]
     D["db.ts<br/>PrismaClient (app_user)"]
     S --> A
@@ -86,7 +86,7 @@ src/
   routes/
     auth.ts          FR-01, FR-02
     books.ts         FR-03..FR-06
-    loans.ts         FR-07..FR-09
+    loans.ts         FR-07..FR-09, FR-12
     reports.ts       FR-10
 prisma/
   schema.prisma      model data (sumber kebenaran skema)
@@ -105,7 +105,7 @@ Pemasangan middleware per route:
 |---|---|
 | `/auth` | Tidak ada (publik) |
 | `/books` | `requireLogin` untuk semua. `requireRole("ADMIN")` untuk POST, PUT, DELETE. |
-| `/loans` | `requireLogin` untuk semua. `requireRole("MEMBER")` untuk POST `/` dan POST `/:id/return`. |
+| `/loans` | `requireLogin` untuk semua. `requireRole("MEMBER")` untuk POST `/`. `requireRole("ADMIN")` untuk GET `/`. POST `/:id/return` terbuka untuk MEMBER pemilik dan ADMIN (dicek di route). |
 | `/reports` | `requireLogin` lalu `requireRole("ADMIN")` |
 | `/docs` | Tidak ada (Swagger UI publik) |
 
@@ -169,6 +169,7 @@ erDiagram
     string isbn UK
     int stock
     datetime created_at
+    datetime deleted_at "null = masih di katalog"
   }
   loans {
     int id PK
@@ -189,7 +190,7 @@ Relasi dan constraint (dari migrasi `20261128060630_init`):
 | Foreign key | `loans.user_id -> users.id`, `loans.book_id -> books.id`, keduanya `ON DELETE RESTRICT ON UPDATE CASCADE` |
 | Tipe enum | `Role` = `ADMIN`, `MEMBER` |
 | Default | `created_at` dan `borrowed_at` = `CURRENT_TIMESTAMP` |
-| Nullable | Hanya `loans.returned_at`. Null berarti pinjaman masih aktif. |
+| Nullable | `loans.returned_at` (null berarti pinjaman masih aktif) dan `books.deleted_at` (null berarti buku masih di katalog). |
 
 Index:
 
@@ -208,7 +209,7 @@ Pengguna database:
 | `postgres` (owner) | Migrasi, seed, skrip uji kinerja (`ADMIN_DATABASE_URL`) | Penuh |
 | `app_user` | Aplikasi saat berjalan (`DATABASE_URL`) | `SELECT, INSERT, UPDATE, DELETE` pada tabel. `USAGE, SELECT` pada sequence. Tidak ada DDL. |
 
-Catatan perilaku: `DELETE /books/:id` menghapus riwayat pinjaman yang sudah dikembalikan dan bukunya dalam satu transaksi, karena foreign key `RESTRICT` menolak penghapusan buku yang masih punya baris `loans`. Jika masih ada pinjaman aktif, API menjawab 409 sebelum menghapus apa pun.
+Catatan perilaku: `DELETE /books/:id` tidak menghapus baris. Buku diarsipkan dengan mengisi `books.deleted_at`, sehingga hilang dari katalog tetapi riwayat pinjamannya tetap ada dan tetap dihitung di laporan buku populer (FR-06.3, SRS v2.0 IT-05). Jika masih ada pinjaman aktif, API menjawab 409 sebelum mengubah apa pun. Foreign key `RESTRICT` tetap menjaga agar baris `loans` tidak pernah kehilangan bukunya.
 
 ## Data-flow
 
@@ -234,12 +235,14 @@ sequenceDiagram
   L->>L: zod: bookId bilangan bulat positif (atau 400)
   L->>P: prisma.$transaction(tx => ...)
   P->>DB: BEGIN
-  P->>DB: SELECT id FROM books WHERE id = bookId FOR UPDATE
+  P->>DB: SELECT id FROM books WHERE id = bookId AND deleted_at IS NULL FOR UPDATE
   DB-->>P: baris buku terkunci (atau kosong: HttpError 404)
   P->>DB: SELECT id FROM users WHERE id = userId FOR UPDATE
   DB-->>P: baris user terkunci
   P->>DB: SELECT COUNT(*) FROM loans WHERE user_id AND returned_at IS NULL
   DB-->>P: jumlah aktif (jika >= 3: HttpError 409)
+  P->>DB: SELECT COUNT(*) FROM loans WHERE user_id AND book_id AND returned_at IS NULL
+  DB-->>P: jumlah aktif judul ini (jika > 0: HttpError 409, BR-06)
   P->>DB: UPDATE books SET stock = stock - 1 WHERE id AND stock > 0
   DB-->>P: jumlah baris berubah (jika 0: HttpError 409)
   P->>DB: INSERT INTO loans (user_id, book_id, due_at = sekarang + 7 hari)
@@ -264,8 +267,9 @@ Aliran data ringkas untuk endpoint lain:
 |---|---|
 | `POST /auth/login` | body -> zod -> `findUnique(email)` -> `bcrypt.compare` -> `signToken` -> `{ token }` |
 | `GET /books?q=` | JWT -> `findMany({ title contains, mode insensitive })` -> SQL `ILIKE '%q%'` -> array buku |
-| `POST /loans/:id/return` | JWT MEMBER -> transaksi: cari pinjaman, cek pemilik (403), `updateMany WHERE returned_at IS NULL` (0 baris: 409), stok +1 -> pinjaman |
-| `DELETE /books/:id` | JWT ADMIN -> hitung pinjaman aktif (409 jika ada) -> transaksi: hapus pinjaman buku itu, hapus buku -> 204 |
+| `POST /loans/:id/return` | JWT MEMBER atau ADMIN -> transaksi: cari pinjaman (404), MEMBER bukan pemilik (403), `updateMany WHERE returned_at IS NULL` (0 baris: 409), stok +1 -> pinjaman |
+| `DELETE /books/:id` | JWT ADMIN -> transaksi: kunci buku yang belum diarsipkan (404), hitung pinjaman aktif (409 jika ada), isi `deleted_at` -> 204 |
+| `GET /loans?status=` | JWT ADMIN -> zod `status` (400) -> `findMany` dengan data anggota dan judul -> array pinjaman |
 | `GET /reports/popular-books` | JWT ADMIN -> `$queryRaw` `JOIN` + `GROUP BY` + `LIMIT 10` -> `[{ bookId, title, totalLoans }]` |
 
 ## Sistem operasi

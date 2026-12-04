@@ -31,7 +31,8 @@ model Book {
   author    String
   isbn      String   @unique
   stock     Int
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  deletedAt DateTime? @map("deleted_at") // FR-06: hapus = arsip, riwayat pinjaman tetap ada
   loans     Loan[]
 
   @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "books_title_trgm_idx")

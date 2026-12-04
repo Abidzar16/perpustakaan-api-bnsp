@@ -1,0 +1,37 @@
+@startuml activity-kembali
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 13
+skinparam conditionEndStyle diamond
+title Activity Diagram Mengembalikan Buku (UC-08)
+
+|Pengguna (Anggota atau Petugas)|
+start
+:Memilih peminjaman aktif;
+:Mengirim permintaan pengembalian;
+|Sistem|
+if (Tanda akses sah?) then ([ya])
+  if (Peminjaman ditemukan?) then ([ya])
+    if (Pengguna Petugas, atau\nAnggota pemilik\npeminjaman?) then ([ya])
+      if (Belum dikembalikan?) then ([ya])
+        :Mencatat waktu pengembalian;
+        :Menambah stok buku 1;
+        :Mengirim data peminjaman
+        (tanpa denda);
+      else ([tidak])
+        :Menolak: buku\nsudah dikembalikan;
+      endif
+    else ([tidak])
+      :Menolak: bukan\npinjaman Anda;
+    endif
+  else ([tidak])
+    :Menolak: peminjaman\ntidak ditemukan;
+  endif
+else ([tidak])
+  :Menolak: tanda akses\ntidak sah;
+endif
+|Pengguna (Anggota atau Petugas)|
+:Menerima hasil permintaan;
+stop
+@enduml

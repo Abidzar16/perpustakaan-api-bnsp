@@ -24,24 +24,26 @@ Contoh dari `src/routes/books.ts`:
 | Operasi | Kode | SQL yang dihasilkan (inti) |
 |---|---|---|
 | Create (FR-04) | `prisma.book.create({ data })` | `INSERT INTO books (title, author, isbn, stock) VALUES (...)` |
-| Read, cari (FR-03) | `prisma.book.findMany({ where: { title: { contains: q, mode: "insensitive" } }, orderBy: { id: "asc" } })` | `SELECT ... FROM books WHERE title ILIKE '%q%' ORDER BY id ASC` |
-| Update (FR-05) | `prisma.book.update({ where: { id }, data })` | `UPDATE books SET ... WHERE id = ?` |
-| Delete (FR-06) | lihat di bawah | `DELETE` pada `loans` lalu `books` dalam satu transaksi |
+| Read, cari (FR-03) | `prisma.book.findMany({ where: { deletedAt: null, title: { contains: q, mode: "insensitive" } }, orderBy: { id: "asc" } })` | `SELECT ... FROM books WHERE deleted_at IS NULL AND title ILIKE '%q%' ORDER BY id ASC` |
+| Update (FR-05) | `prisma.book.update({ where: { id, deletedAt: null }, data })` | `UPDATE books SET ... WHERE id = ? AND deleted_at IS NULL` |
+| Delete (FR-06) | lihat di bawah | `UPDATE books SET deleted_at = now()` dalam satu transaksi (arsip, bukan `DELETE`) |
 
 Penghapusan buku (`src/routes/books.ts`):
 
 ```ts
-const active = await prisma.loan.count({ where: { bookId: id, returnedAt: null } });
-if (active > 0) return res.status(409).json({ message: "Buku masih dipinjam" });
-// riwayat pinjaman lama dihapus dulu agar foreign key tidak menolak
-await prisma.$transaction([
-  prisma.loan.deleteMany({ where: { bookId: id } }),
-  prisma.book.delete({ where: { id } }),
-]);
+await prisma.$transaction(async (tx) => {
+  // Kunci baris buku: peminjaman paralel atas buku ini antre sampai transaksi selesai.
+  const found = await tx.$queryRaw<{ id: number }[]>`
+    SELECT id FROM books WHERE id = ${id} AND deleted_at IS NULL FOR UPDATE`;
+  if (found.length === 0) throw new HttpError(404, "Buku tidak ditemukan");
+  const active = await tx.loan.count({ where: { bookId: id, returnedAt: null } });
+  if (active > 0) throw new HttpError(409, "Buku masih dipinjam");
+  await tx.book.update({ where: { id }, data: { deletedAt: new Date() } });
+});
 res.status(204).end();
 ```
 
-Perilaku: pinjaman aktif menghasilkan 409. Jika tidak ada, riwayat pinjaman yang sudah dikembalikan ikut terhapus bersama bukunya, karena foreign key `loans.book_id` memakai `ON DELETE RESTRICT`. Buku yang tidak ada menghasilkan 404 (Prisma `P2025`, transaksi dibatalkan).
+Perilaku: pinjaman aktif menghasilkan 409. Jika tidak ada, buku diarsipkan: kolom `deleted_at` diisi, buku hilang dari katalog, dan riwayat pinjamannya tetap tersimpan sehingga laporan buku populer tetap utuh (SRS v2.0, FR-06.3 dan IT-05). Buku yang tidak ada atau sudah diarsipkan menghasilkan 404. Migrasi: `prisma/migrations/20261204060000_arsip_buku`.
 
 Pembuatan akun (`src/routes/auth.ts`) memakai `prisma.user.create` dengan `passwordHash` dari `bcrypt.hash(password, 10)`. Role selalu `MEMBER`.
 
@@ -52,7 +54,8 @@ Pembuatan akun (`src/routes/auth.ts`) memakai `prisma.user.create` dengan `passw
 ```ts
 const loan = await prisma.$transaction(async (tx) => {
   // Kunci baris buku dulu (urutan kunci: buku lalu user), supaya hapus buku paralel antre (FR-06).
-  const book = await tx.$queryRaw<{ id: number }[]>`SELECT id FROM books WHERE id = ${bookId} FOR UPDATE`;
+  const book = await tx.$queryRaw<{ id: number }[]>`
+    SELECT id FROM books WHERE id = ${bookId} AND deleted_at IS NULL FOR UPDATE`;
   if (book.length === 0) throw new HttpError(404, "Buku tidak ditemukan");
 
   // Kunci baris user: pinjaman paralel dari user yang sama antre di sini (BR-01).
@@ -60,6 +63,9 @@ const loan = await prisma.$transaction(async (tx) => {
 
   const active = await tx.loan.count({ where: { userId, returnedAt: null } });
   if (active >= MAX_ACTIVE) throw new HttpError(409, "Maksimal 3 pinjaman aktif"); // BR-01
+
+  const sameBook = await tx.loan.count({ where: { userId, bookId, returnedAt: null } });
+  if (sameBook > 0) throw new HttpError(409, "Buku ini masih Anda pinjam"); // BR-06
 
   // BR-03: update bersyarat; dua pinjaman paralel tidak bisa membuat stok minus.
   const dec = await tx.book.updateMany({
@@ -362,8 +368,8 @@ Jadi `app_user` bisa membaca dan menulis data, tetapi tidak bisa mengubah strukt
 | Role | Boleh | Ditolak (403) |
 |---|---|---|
 | Tanpa token | `POST /auth/register`, `POST /auth/login`, `/docs` | semua endpoint lain (401) |
-| MEMBER | `GET /books`, `POST /loans`, `POST /loans/:id/return`, `GET /loans/me` | `POST/PUT/DELETE /books`, `GET /reports/popular-books` |
-| ADMIN | `GET /books`, `POST/PUT/DELETE /books`, `GET /loans/me`, `GET /reports/popular-books` | `POST /loans`, `POST /loans/:id/return` |
+| MEMBER | `GET /books`, `POST /loans`, `POST /loans/:id/return` (pinjaman sendiri), `GET /loans/me` | `POST/PUT/DELETE /books`, `GET /loans`, `GET /reports/popular-books`, pengembalian pinjaman orang lain |
+| ADMIN | `GET /books`, `POST/PUT/DELETE /books`, `GET /loans`, `GET /loans/me`, `POST /loans/:id/return` (pinjaman siapa pun), `GET /reports/popular-books` | `POST /loans` |
 
 ## Skenario pengujian
 
@@ -391,15 +397,24 @@ Perintah: `npm test`.
 | endpoint lain | ubah buku 200, id tidak ada 404 | FR-05 |
 | endpoint lain | laporan buku populer berisi `bookId`, `title`, `totalLoans` (number) | FR-10 |
 | endpoint lain | tanpa token 401, body tidak valid 400, keduanya `{ message }` | NFR-04 |
+| perbaikan isu SRS v2.0 | pencarian tanpa hasil mengembalikan daftar kosong (200) | FR-03.4 |
+| perbaikan isu SRS v2.0 | kembalikan peminjaman yang tidak ada ditolak 404 | FR-08.4 |
+| perbaikan isu SRS v2.0 | kembali setelah jatuh tempo diterima tanpa denda (200) | FR-08.6, BR-05 |
+| perbaikan isu SRS v2.0 | laporan hanya memuat buku yang pernah dipinjam | FR-10.4 |
+| perbaikan isu SRS v2.0 | judul yang sama tidak bisa dipinjam dua kali sekaligus (409) | BR-06 |
+| perbaikan isu SRS v2.0 | dua permintaan bersamaan atas judul yang sama, tepat satu berhasil | BR-06, kunci baris user |
+| perbaikan isu SRS v2.0 | petugas mencatat pengembalian pinjaman anggota (200, stok naik) | FR-08.7 |
+| perbaikan isu SRS v2.0 | petugas melihat semua peminjaman dan yang lewat jatuh tempo; anggota ditolak 403 | FR-12, FR-11 |
+| perbaikan isu SRS v2.0 | hapus buku menyimpan riwayat pinjaman; buku hilang dari katalog, ubah dan pinjam 404 | FR-06.3 |
 
 Hapus buku dan pinjam buku sama-sama mengunci baris buku (`SELECT id FROM books WHERE id = ... FOR UPDATE`) di awal transaksi. Kedua proses jadi antre. Sebelum kunci ini ditambahkan, tes "hapus dan pinjam bersamaan" gagal dengan hasil `204+409`: buku sudah terhapus, tetapi peminjam mendapat pesan "Stok buku habis", bukan 404.
 
-Hasil nyata `npm test` (2026-11-28):
+Hasil nyata `npm test` (2026-12-04, setelah perbaikan isu SRS v2.0; dijalankan 4 kali, hasil sama):
 
 ```
-# tests 16
-# suites 5
-# pass 16
+# tests 25
+# suites 6
+# pass 25
 # fail 0
 # cancelled 0
 # skipped 0
@@ -426,5 +441,5 @@ Ini hasil uji pengembang. Kolom "Lulus/Gagal" resmi di dokumen UAT diisi dalam s
 ### Skenario yang belum ada di uji otomatis
 
 - Pinjam paralel (UAT-20) diuji lewat skrip curl, bukan `npm test`.
-- Hapus buku dengan riwayat pinjaman (FR-06): diuji lewat skrip UAT-14 dan UAT-15. Kasus "hapus buku yang punya riwayat pinjaman sudah dikembalikan" ditelusuri lewat kode, belum lewat uji otomatis.
+- Hapus buku dengan riwayat pinjaman (FR-06.3): sejak 2026-12-04 diuji otomatis ("hapus buku menyimpan riwayat pinjaman") dan lewat skrip UAT-38.
 - Batas atas 3 pinjaman pada permintaan paralel dari anggota yang sama: diuji oleh tes "6 pinjaman paralel" (lihat bagian "Operasi data").

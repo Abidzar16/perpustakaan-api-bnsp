@@ -67,10 +67,17 @@ export const openapi = {
         summary: "FR-06 Hapus buku (ADMIN)",
         security: bearer,
         parameters: idParam,
-        responses: { "204": res("Dihapus"), ...errors, "409": res("Masih ada pinjaman aktif") },
+        responses: { "204": res("Dihapus (diarsipkan, riwayat pinjaman tetap)"), ...errors, "404": res("Tidak ditemukan"), "409": res("Masih ada pinjaman aktif") },
       },
     },
     "/loans": {
+      get: {
+        tags: ["Loans"],
+        summary: "FR-12 Pantau semua peminjaman (ADMIN), filter ?status=",
+        security: bearer,
+        parameters: [{ name: "status", in: "query", schema: { type: "string", enum: ["active", "overdue", "returned"] } }],
+        responses: { "200": res("Daftar peminjaman dengan data anggota dan judul buku"), ...errors },
+      },
       post: {
         tags: ["Loans"],
         summary: "FR-07 Pinjam buku (MEMBER)",
@@ -80,14 +87,14 @@ export const openapi = {
           "201": res("Pinjaman dibuat, jatuh tempo 7 hari"),
           ...errors,
           "404": res("Buku tidak ada"),
-          "409": res("Stok habis atau sudah 3 pinjaman aktif"),
+          "409": res("Stok habis, sudah 3 pinjaman aktif, atau judul ini masih dipinjam"),
         },
       },
     },
     "/loans/{id}/return": {
       post: {
         tags: ["Loans"],
-        summary: "FR-08 Kembalikan buku (MEMBER pemilik)",
+        summary: "FR-08 Kembalikan buku (MEMBER pemilik atau ADMIN)",
         security: bearer,
         parameters: idParam,
         responses: { "200": res("Dikembalikan"), ...errors, "404": res("Tidak ditemukan"), "409": res("Sudah dikembalikan") },

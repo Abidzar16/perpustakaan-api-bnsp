@@ -25,11 +25,12 @@ Tes: `node:test` lewat `tsx --test` + `supertest`.
 | FR-03 | GET | /books?q= | login | Daftar buku, cari judul (case-insensitive, contains) |
 | FR-04 | POST | /books | ADMIN | Tambah buku |
 | FR-05 | PUT | /books/:id | ADMIN | Ubah buku |
-| FR-06 | DELETE | /books/:id | ADMIN | Hapus buku. 409 jika masih ada pinjaman aktif. Jika tidak, riwayat pinjaman yang sudah dikembalikan dan bukunya dihapus dalam satu transaksi (204). 404 jika tidak ada |
+| FR-06 | DELETE | /books/:id | ADMIN | Hapus buku. 409 jika masih ada pinjaman aktif. Jika tidak, buku diarsipkan (`deleted_at` diisi, 204): hilang dari katalog, riwayat pinjaman tetap ada. 404 jika tidak ada atau sudah dihapus |
 | FR-07 | POST | /loans | MEMBER | Pinjam buku `{ bookId }` |
-| FR-08 | POST | /loans/:id/return | MEMBER pemilik | Kembalikan buku |
+| FR-08 | POST | /loans/:id/return | MEMBER pemilik atau ADMIN | Kembalikan buku. ADMIN mencatat pengembalian di meja layanan |
 | FR-09 | GET | /loans/me | login | Pinjaman milik sendiri |
 | FR-10 | GET | /reports/popular-books | ADMIN | 10 buku paling sering dipinjam, memakai `$queryRaw` (SQL mentah). Respons `[{ bookId, title, totalLoans }]` |
+| FR-12 | GET | /loans?status= | ADMIN | Semua peminjaman beserta anggota dan judul. `status`: `active`, `overdue`, `returned` |
 
 ## Aturan bisnis
 - BR-01: Maksimal 3 pinjaman aktif per anggota (409 jika lebih).
@@ -37,6 +38,7 @@ Tes: `node:test` lewat `tsx --test` + `supertest`.
 - BR-03: Stok berkurang 1 saat pinjam, bertambah 1 saat kembali. Stok 0 -> 409.
 - BR-04: Transaksi mengunci baris buku lalu baris user (`FOR UPDATE`). Lalu cek buku, cek batas pinjaman, update stok bersyarat (`stock > 0`), dan insert loan berjalan dalam satu transaksi database (`prisma.$transaction`).
 - BR-05: Tidak ada denda.
+- BR-06: Anggota tidak boleh punya dua pinjaman aktif untuk buku yang sama (409). Dicek di transaksi yang sama, setelah baris user dikunci.
 
 ## Kebutuhan non-fungsional
 - NFR-01 Keamanan: password di-hash bcrypt, JWT berlaku 1 jam, role dicek middleware.

@@ -198,3 +198,136 @@ describe("endpoint lain", () => {
     assert.ok(invalid.body.message);
   });
 });
+
+// Perbaikan isu terbuka SRS v2.0 (IT-01 sampai IT-05). Anggota ketiga dengan kuota pinjaman kosong.
+describe("perbaikan isu SRS v2.0", () => {
+  let token3 = "";
+  let n = 0;
+  const newBook = async (stock: number) =>
+    (
+      await request(app)
+        .post("/books")
+        .set(auth(adminToken))
+        .send({ title: `Buku Isu ${run} ${n}`, author: "Tes", isbn: `TES-${run}-i${n++}`, stock })
+    ).body as { id: number };
+  const borrow3 = (bookId: number) => request(app).post("/loans").set(auth(token3)).send({ bookId });
+  const giveBack = (loanId: number, token: string) => request(app).post(`/loans/${loanId}/return`).set(auth(token));
+  const stockOf = async (id: number) => (await prisma.book.findUnique({ where: { id } }))!.stock;
+
+  before(async () => {
+    const email = `tes-${run}-d@perpus.test`;
+    await request(app).post("/auth/register").send({ name: "Tes D", email, password: "rahasia123" });
+    token3 = (await request(app).post("/auth/login").send({ email, password: "rahasia123" })).body.token;
+  });
+
+  it("FR-03.4: pencarian tanpa hasil mengembalikan daftar kosong (200)", async () => {
+    const r = await request(app).get("/books").query({ q: `tidak-ada-${run}` }).set(auth(token3));
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, []);
+  });
+
+  it("FR-08.4: kembalikan peminjaman yang tidak ada ditolak 404", async () => {
+    const r = await giveBack(999999999, token3);
+    assert.equal(r.status, 404);
+    assert.ok(r.body.message);
+  });
+
+  it("FR-08.6: kembali setelah jatuh tempo diterima tanpa denda (200)", async () => {
+    const book = await newBook(1);
+    const loan = (await borrow3(book.id)).body;
+    await prisma.loan.update({ where: { id: loan.id }, data: { dueAt: new Date(Date.now() - 3 * 86400000) } });
+    const r = await giveBack(loan.id, token3);
+    assert.equal(r.status, 200);
+    assert.ok(r.body.returnedAt);
+    assert.ok(!Object.keys(r.body).some((k) => /denda|fine/i.test(k)));
+    assert.equal(await stockOf(book.id), 1);
+  });
+
+  it("FR-10.4: laporan hanya memuat buku yang pernah dipinjam", async () => {
+    const never = await newBook(1);
+    const r = await request(app).get("/reports/popular-books").set(auth(adminToken));
+    assert.equal(r.status, 200);
+    assert.ok(r.body.every((row: { totalLoans: number }) => row.totalLoans >= 1));
+    assert.ok(!r.body.some((row: { bookId: number }) => row.bookId === never.id));
+  });
+
+  it("BR-06: judul yang sama tidak bisa dipinjam dua kali sekaligus (409)", async () => {
+    const book = await newBook(3);
+    const first = await borrow3(book.id);
+    assert.equal(first.status, 201);
+    const again = await borrow3(book.id);
+    assert.equal(again.status, 409);
+    assert.match(again.body.message, /masih Anda pinjam/);
+    assert.equal(await stockOf(book.id), 2);
+    await giveBack(first.body.id, token3);
+  });
+
+  it("BR-06: dua permintaan bersamaan atas judul yang sama, tepat satu berhasil", async () => {
+    const book = await newBook(3);
+    const rs = await Promise.all([borrow3(book.id), borrow3(book.id)]);
+    assert.deepEqual(rs.map((r) => r.status).sort(), [201, 409]);
+    assert.equal(await stockOf(book.id), 2);
+    await giveBack(rs.find((r) => r.status === 201)!.body.id, token3);
+  });
+
+  it("FR-08.7: petugas mencatat pengembalian pinjaman anggota (200, stok naik)", async () => {
+    const book = await newBook(1);
+    const loan = (await borrow3(book.id)).body;
+    assert.equal(await stockOf(book.id), 0);
+    const r = await giveBack(loan.id, adminToken);
+    assert.equal(r.status, 200);
+    assert.ok(r.body.returnedAt);
+    assert.equal(await stockOf(book.id), 1);
+    assert.equal((await giveBack(loan.id, adminToken)).status, 409);
+  });
+
+  it("FR-12: petugas melihat semua peminjaman dan yang lewat jatuh tempo; anggota ditolak 403", async () => {
+    const late = await newBook(1);
+    const fresh = await newBook(1);
+    const lateLoan = (await borrow3(late.id)).body;
+    const freshLoan = (await borrow3(fresh.id)).body;
+    await prisma.loan.update({ where: { id: lateLoan.id }, data: { dueAt: new Date(Date.now() - 86400000) } });
+
+    const list = (status?: string) =>
+      request(app).get("/loans").query(status ? { status } : {}).set(auth(adminToken));
+    type Row = { id: number; returnedAt: string | null; user: { email: string }; book: { title: string } };
+
+    const all = await list();
+    assert.equal(all.status, 200);
+    const mine = all.body.filter((l: Row) => l.user.email === `tes-${run}-d@perpus.test`);
+    assert.ok(mine.length >= 2);
+    assert.ok(mine.every((l: Row) => l.book.title));
+
+    const overdue = (await list("overdue")).body as Row[];
+    assert.ok(overdue.some((l) => l.id === lateLoan.id));
+    assert.ok(!overdue.some((l) => l.id === freshLoan.id));
+
+    const active = (await list("active")).body as Row[];
+    assert.ok(active.every((l) => l.returnedAt === null));
+    assert.ok(active.some((l) => l.id === freshLoan.id));
+
+    assert.equal((await list("salah")).status, 400);
+    assert.equal((await request(app).get("/loans").set(auth(token3))).status, 403);
+
+    await giveBack(lateLoan.id, token3);
+    await giveBack(freshLoan.id, token3);
+  });
+
+  it("FR-06.3: hapus buku menyimpan riwayat pinjaman; buku hilang dari katalog, ubah dan pinjam 404", async () => {
+    const book = await newBook(1);
+    const loan = (await borrow3(book.id)).body;
+    await giveBack(loan.id, token3);
+    assert.equal((await request(app).delete(`/books/${book.id}`).set(auth(adminToken))).status, 204);
+
+    assert.ok(await prisma.loan.findUnique({ where: { id: loan.id } }), "riwayat pinjaman harus tetap ada");
+    const history = (await request(app).get("/loans/me").set(auth(token3))).body;
+    assert.ok(history.some((l: { id: number; book: { title: string } }) => l.id === loan.id && l.book.title));
+
+    const catalog = (await request(app).get("/books").query({ q: `Buku Isu ${run}` }).set(auth(token3))).body;
+    assert.ok(!catalog.some((b: { id: number }) => b.id === book.id));
+
+    const data = { title: "x", author: "x", isbn: `TES-${run}-x`, stock: 1 };
+    assert.equal((await request(app).put(`/books/${book.id}`).set(auth(adminToken)).send(data)).status, 404);
+    assert.equal((await borrow3(book.id)).status, 404);
+  });
+});

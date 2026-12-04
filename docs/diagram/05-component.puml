@@ -1,0 +1,46 @@
+@startuml component
+skinparam style strictuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam componentStyle uml2
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 13
+title Component Diagram API Perpustakaan
+
+component "Aplikasi Klien" as Klien
+interface "REST/HTTP (JSON)" as REST
+interface "SQL (TCP)" as SQL
+database "PostgreSQL 16" as DB
+
+component "API Perpustakaan" as API {
+  portin "http" as PIN
+  component "Modul Autentikasi" as MA
+  component "Modul Katalog Buku" as MK
+  component "Modul Peminjaman" as MP
+  component "Modul Laporan" as ML
+  component "Dokumentasi API" as DOK
+  component "Keamanan Akses" as KA
+  component "Akses Data" as AD
+  component "Penanganan Kesalahan" as PK
+}
+
+Klien -down-( REST
+REST -down- PIN
+PIN -down-> MA
+PIN -down-> MK
+PIN -down-> MP
+PIN -down-> ML
+PIN -down-> DOK
+MA .down.> KA
+MK .down.> KA
+MP .down.> KA
+ML .down.> KA
+MK .down.> PK
+MP .down.> PK
+MA .down.> AD
+MK .down.> AD
+MP .down.> AD
+ML .down.> AD
+AD -down-( SQL
+SQL -down- DB
+@enduml

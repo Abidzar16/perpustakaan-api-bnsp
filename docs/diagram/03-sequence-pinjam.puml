@@ -1,0 +1,65 @@
+@startuml sequence-pinjam
+skinparam style strictuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 12
+skinparam sequenceMessageAlign left
+title Sequence Diagram Meminjam Buku (UC-07)
+autonumber
+
+actor Anggota
+participant "Aplikasi\nKlien" as K
+participant "API\nPerpustakaan" as API
+database "Basis Data" as DB
+
+Anggota -> K : pilih buku, minta pinjam
+activate K
+K -> API : POST /loans {bookId}\n+ tanda akses
+activate API
+API -> API : periksa tanda akses dan peran
+
+alt tanda akses tidak sah
+  API --> K : 401 + pesan
+else peran bukan Anggota
+  API --> K : 403 + pesan
+else diizinkan
+  API -> DB : mulai transaksi, ambil data buku\nyang belum dihapus (dikunci)
+  activate DB
+  DB --> API : data buku
+  alt buku tidak ditemukan
+    API -> DB : batalkan transaksi
+    API --> K : 404 "Buku tidak ditemukan"
+  else buku ada
+    API -> DB : kunci data anggota, hitung pinjaman aktif
+    DB --> API : jumlah pinjaman aktif
+    alt jumlah >= 3
+      API -> DB : batalkan transaksi
+      API --> K : 409 "Maksimal 3 pinjaman aktif"
+    else jumlah < 3
+      API -> DB : hitung pinjaman aktif anggota\nuntuk buku yang sama
+      DB --> API : jumlah pinjaman buku yang sama
+      alt jumlah > 0
+        API -> DB : batalkan transaksi
+        API --> K : 409 "Buku ini masih Anda pinjam"
+      else belum dipinjam
+        API -> DB : kurangi stok 1 jika stok > 0
+        DB --> API : jumlah baris berubah
+        alt stok habis (0 baris)
+          API -> DB : batalkan transaksi
+          API --> K : 409 "Stok buku habis"
+        else stok berkurang
+          API -> DB : simpan peminjaman\n(jatuh tempo + 7 hari)
+          DB --> API : data peminjaman
+          API -> DB : simpan transaksi (commit)
+          API --> K : 201 + data peminjaman
+        end
+      end
+    end
+  end
+  deactivate DB
+end
+deactivate API
+K --> Anggota : tampilkan hasil
+deactivate K
+@enduml

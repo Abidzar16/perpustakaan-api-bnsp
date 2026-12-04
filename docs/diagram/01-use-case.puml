@@ -1,0 +1,43 @@
+@startuml use-case
+skinparam style strictuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 13
+left to right direction
+title Use Case Diagram API Perpustakaan
+
+actor Pengunjung
+actor "Pengguna\nTerdaftar" as PT
+actor Anggota
+actor Petugas
+
+rectangle "API Perpustakaan" {
+  usecase "UC-01\nMendaftar sebagai anggota" as UC01
+  usecase "UC-02\nMasuk ke sistem" as UC02
+  usecase "UC-03\nMelihat dan mencari katalog" as UC03
+  usecase "UC-09\nMelihat riwayat peminjaman sendiri" as UC09
+  usecase "UC-07\nMeminjam buku" as UC07
+  usecase "UC-08\nMengembalikan buku" as UC08
+  usecase "UC-04\nMenambah buku" as UC04
+  usecase "UC-05\nMengubah data buku" as UC05
+  usecase "UC-06\nMenghapus buku" as UC06
+  usecase "UC-10\nMelihat laporan buku populer" as UC10
+  usecase "UC-11\nMemantau peminjaman" as UC11
+}
+
+Anggota --|> PT
+Petugas --|> PT
+
+Pengunjung -- UC01
+Pengunjung -- UC02
+PT -- UC03
+PT -- UC09
+PT -- UC08
+Anggota -- UC07
+Petugas -- UC04
+Petugas -- UC05
+Petugas -- UC06
+Petugas -- UC10
+Petugas -- UC11
+@enduml

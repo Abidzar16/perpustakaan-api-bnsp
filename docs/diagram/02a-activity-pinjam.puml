@@ -1,0 +1,41 @@
+@startuml activity-pinjam
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 13
+skinparam conditionEndStyle diamond
+title Activity Diagram Meminjam Buku (UC-07)
+
+|Anggota|
+start
+:Memilih buku dari katalog;
+:Mengirim permintaan pinjam;
+|Sistem|
+if (Tanda akses sah dan\nperan Anggota?) then ([ya])
+  if (Buku ditemukan?) then ([ya])
+    if (Pinjaman aktif\nanggota < 3?) then ([ya])
+      if (Buku yang sama\nmasih dipinjam\nanggota ini?) then ([tidak])
+        if (Stok buku > 0?) then ([ya])
+          :Mencatat peminjaman,
+          jatuh tempo = waktu pinjam + 7 hari;
+          :Mengurangi stok buku 1;
+          :Mengirim data peminjaman;
+        else ([tidak])
+          :Menolak: stok buku habis;
+        endif
+      else ([ya])
+        :Menolak: buku ini\nmasih Anda pinjam;
+      endif
+    else ([tidak])
+      :Menolak: maksimal\n3 pinjaman aktif;
+    endif
+  else ([tidak])
+    :Menolak: buku\ntidak ditemukan;
+  endif
+else ([tidak])
+  :Menolak: akses ditolak;
+endif
+|Anggota|
+:Menerima hasil permintaan;
+stop
+@enduml

@@ -1,6 +1,6 @@
 # Validasi Spesifikasi, Review Prototipe, dan Uji Penerimaan Pengguna (UAT)
 
-Unit J.62SAD00.010.1. Objek: [01-srs.md](01-srs.md) v1.1.
+Unit J.62SAD00.010.1. Objek: [01-srs.md](01-srs.md) v2.0.
 
 Isi:
 1. Validasi spesifikasi
@@ -29,13 +29,16 @@ Pemangku kepentingan:
 | FR-03 | AG: "Saya mau cari buku dengan mengetik sebagian judul." | Wawancara AG | Valid | Pencarian contains dan case-insensitive (F-01) |
 | FR-04 | PP: "Saya mau menambah buku baru tanpa menyentuh database." | Wawancara PP | Valid | |
 | FR-05 | PP: "Saya mau memperbaiki salah ketik judul dan stok." | Wawancara PP | Valid | |
-| FR-06 | PP: "Buku rusak harus bisa dihapus, tetapi tidak boleh saat dipinjam." | Wawancara PP | Valid | Ditolak 409 saat dipinjam (F-02) |
+| FR-06 | PP: "Buku rusak harus bisa dihapus, tetapi tidak boleh saat dipinjam." | Wawancara PP | Valid | Ditolak 409 saat dipinjam (F-02). Sejak v2.0 buku diarsipkan agar riwayat tetap ada (IT-05) |
 | FR-07 | AG dan KP: pinjam mandiri, maksimal 3 buku, 7 hari, stok akurat. | Rapat 1 | Valid | BR-01..BR-04 |
-| FR-08 | AG: "Saya mau mengembalikan sendiri." PP: stok harus kembali. | Wawancara AG, PP | Valid | |
+| FR-08 | AG: "Saya mau mengembalikan sendiri." PP: stok harus kembali. | Wawancara AG, PP | Valid | Sejak v2.0 petugas juga dapat mencatat pengembalian di meja layanan (FR-08.7, IT-02) |
 | FR-09 | AG: "Saya mau melihat daftar pinjaman dan tenggat saya." | Wawancara AG | Valid | |
 | FR-10 | KP: "Saya mau tahu buku mana yang paling diminati untuk pengadaan." | Rapat 2, 28 Nov ([CR-01](05-komunikasi-proyek.md)) | Valid | Ditambah lewat permintaan perubahan |
+| FR-11 | Semua: akses dibatasi sesuai peran. | Rapat 1 | Valid | Dipisah dari FR-02 di SRS v2.0 |
+| FR-12 | PP: perlu melihat seluruh peminjaman aktif dan yang lewat jatuh tempo. | SRS v2.0 isu IT-03 | Valid (keputusan kandidat, 2026-12-04) | Ditambah saat menutup isu terbuka |
 | BR-05 | KP: tidak ada denda pada tahap ini. | Rapat 1 | Valid | |
-| NFR-01..05 | KP: data aman, mudah dijalankan ulang. | Rapat 1 | Valid | |
+| BR-06 | Stok adil: satu anggota tidak memegang dua salinan judul yang sama. | SRS v2.0 isu IT-04 | Valid (keputusan kandidat, 2026-12-04) | Ditambah saat menutup isu terbuka |
+| NFR-01..07 | KP: data aman, mudah dijalankan ulang. | Rapat 1 | Valid | NFR-06 dan NFR-07 dipisah di SRS v2.0 |
 
 Hasil: semua kebutuhan valid. Tidak ada kebutuhan tanpa pemangku kepentingan dan tidak ada kebutuhan pemangku kepentingan tanpa FR (kecuali yang dinyatakan di luar lingkup di SRS 1.2).
 
@@ -118,6 +121,15 @@ Kolom "Hasil aktual" diisi dengan `Lulus` atau `Gagal` plus catatan.
 | UAT-27 | NFR-01 | Password di-hash dan JWT 1 jam | Akun UAT-01 ada | (a) Lihat kolom `password_hash` di tabel `users`. (b) Decode payload token, hitung `exp - iat`. | - | (a) Nilai berawalan `$2` (bcrypt), bukan teks asli. (b) 3600 detik. | Lulus |
 | UAT-28 | NFR-02 | `app_user` hak minimum | DB berjalan | Login `psql` sebagai `app_user`, jalankan `DROP TABLE books;` dan `CREATE TABLE x(i int);` | - | Keduanya ditolak (permission denied). `SELECT` pada `books` berhasil. | Lulus |
 | UAT-29 | NFR-03 | Pencarian memakai index | 10.000 buku dibuat (`scripts/seed-10k.ts`) | Jalankan `scripts/explain.sql` | pola `%kota kecil 1234%` | Rencana memakai `books_title_trgm_idx` (Bitmap Index Scan) dan lebih cepat daripada tanpa index. Hasil ukur 10.015 baris: 0,224 ms dengan index, 3,668 ms tanpa index (median 3 kali, lihat [06](06-akses-basis-data.md)). | Lulus. 10.023 baris setelah `VACUUM ANALYZE`: Bitmap Index Scan 0,079 ms, tanpa index 3,524 ms (median 3 kali). |
+| UAT-30 | FR-03.4 | Cari judul yang tidak ada | Login MEMBER | `GET /books?q=...` | q acak yang tidak ada | 200. Array kosong `[]`. | Lulus (2026-12-04) |
+| UAT-31 | FR-08.4 | Kembalikan peminjaman yang tidak ada | Login MEMBER | `POST /loans/999999/return` | id tidak ada | 404 dengan pesan. | Lulus (2026-12-04) |
+| UAT-32 | FR-08.6, BR-05 | Kembali setelah jatuh tempo | Pinjaman aktif. `due_at` dimundurkan 3 hari lewat SQL owner (simulasi waktu). | `POST /loans/:id/return` | id pinjaman | 200. `returnedAt` terisi. Tanpa field denda. | Lulus (2026-12-04) |
+| UAT-33 | FR-10.4 | Laporan tanpa buku yang belum pernah dipinjam | Login ADMIN. Buku baru tanpa pinjaman. | `GET /reports/popular-books` | id buku baru | 200. Buku baru tidak muncul. | Lulus (2026-12-04) |
+| UAT-34 | FR-08.7 | Petugas mencatat pengembalian | Anggota punya pinjaman aktif. Login ADMIN. | `POST /loans/:id/return` dengan token ADMIN | id pinjaman anggota | 200. `returnedAt` terisi. Stok naik 1. | Lulus (2026-12-04) |
+| UAT-35 | FR-12 | Petugas memantau pinjaman lewat jatuh tempo | Dua pinjaman aktif, satu `due_at` dimundurkan 1 hari. Login ADMIN. | `GET /loans?status=overdue`, lalu `GET /loans` | - | 200. Hanya pinjaman lewat jatuh tempo yang muncul, dengan nama anggota dan judul. `GET /loans` 200. | Lulus (2026-12-04) |
+| UAT-36 | FR-12, FR-11 | Anggota ditolak memantau semua pinjaman | Login MEMBER | `GET /loans` | - | 403. | Lulus (2026-12-04) |
+| UAT-37 | BR-06 | Pinjam judul yang sama dua kali | Login MEMBER. Buku stok 2. | `POST /loans` dua kali untuk buku yang sama | bookId sama | Pertama 201, kedua 409 "Buku ini masih Anda pinjam". Stok tetap 1. | Lulus (2026-12-04) |
+| UAT-38 | FR-06.3 | Hapus buku yang punya riwayat pinjaman | Buku pernah dipinjam dan sudah dikembalikan. Login ADMIN. | `DELETE /books/:id`, lalu `GET /books` dan `GET /loans/me` | id buku | 204. Buku hilang dari katalog. Riwayat pinjaman tetap muncul dengan judulnya. | Lulus (2026-12-04) |
 
 ---
 
@@ -332,18 +344,73 @@ docker compose exec -T db psql -U postgres -d perpustakaan -v pola="'%kota kecil
 
 Hasil yang sudah diukur untuk UAT-29 ada di [06-akses-basis-data.md](06-akses-basis-data.md), bagian "Index dan kinerja".
 
+### 4.9 Perbaikan SRS v2.0 (UAT-30 .. UAT-38)
+
+Memakai fungsi dari 4.1 dan 4.4 (`mkbook`, `newmember`, `borrow`). Jalankan dari folder proyek karena `dbq` memakai `docker compose`.
+
+```bash
+dbq() { docker compose exec -T db psql -U postgres -d perpustakaan -tAc "$1"; }   # SQL sebagai owner
+M=$(newmember)
+loan() { curl -s -X POST $BASE/loans -H "$J" -H "Authorization: Bearer $1" -d "{\"bookId\":$2}" | jget id; }
+ret() { curl -s -w "\n%{http_code}\n" -X POST $BASE/loans/$1/return -H "Authorization: Bearer $2"; }
+
+# UAT-30: cari judul yang tidak ada, harapan 200 dan []
+curl -s -w "\n%{http_code}\n" "$BASE/books?q=tidak-ada-$RANDOM" -H "Authorization: Bearer $M"
+
+# UAT-31: kembalikan pinjaman yang tidak ada, harapan 404
+code POST /loans/999999/return $M
+
+# UAT-32: pinjaman lewat jatuh tempo (due_at dimundurkan 3 hari), harapan 200, tanpa field denda
+B=$(mkbook 1); L=$(loan $M $B)
+dbq "UPDATE loans SET due_at = now() - interval '3 days' WHERE id = $L"
+ret $L $M
+
+# UAT-33: buku yang belum pernah dipinjam tidak ada di laporan, harapan 200 dan bookId tidak muncul
+NEVER=$(mkbook 1)
+curl -s $BASE/reports/popular-books -H "Authorization: Bearer $ADMIN_TOKEN" \
+  | node -pe "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); 'muncul: '+r.some(x=>x.bookId===$NEVER)"
+
+# UAT-37: pinjam judul yang sama dua kali, harapan 201 lalu 409, stok tetap 1
+B=$(mkbook 2)
+borrow $M $B
+borrow $M $B
+curl -s $BASE/books/ -H "Authorization: Bearer $M" | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).find(b=>b.id===$B).stock"
+L37=$(curl -s $BASE/loans/me -H "Authorization: Bearer $M" | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).find(l=>l.bookId===$B&&!l.returnedAt).id")
+
+# UAT-34: petugas mencatat pengembalian pinjaman anggota, harapan 200, returnedAt terisi, stok kembali 2
+ret $L37 $ADMIN_TOKEN
+curl -s $BASE/books/ -H "Authorization: Bearer $M" | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).find(b=>b.id===$B).stock"
+
+# UAT-35: petugas melihat pinjaman lewat jatuh tempo, harapan 200, hanya pinjaman aktif dengan dueAt lampau
+LATE=$(loan $M $(mkbook 1)); FRESH=$(loan $M $(mkbook 1))
+dbq "UPDATE loans SET due_at = now() - interval '1 day' WHERE id = $LATE"
+curl -s "$BASE/loans?status=overdue" -H "Authorization: Bearer $ADMIN_TOKEN" \
+  | node -pe "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); JSON.stringify({ada_LATE:r.some(l=>l.id===$LATE), ada_FRESH:r.some(l=>l.id===$FRESH), semua_aktif_dan_lewat:r.every(l=>!l.returnedAt&&new Date(l.dueAt)<new Date()), ada_nama_dan_judul:r.every(l=>l.user.name&&l.book.title)})"
+code GET /loans $ADMIN_TOKEN
+
+# UAT-36: anggota membuka daftar semua peminjaman, harapan 403
+code GET /loans $M
+
+# UAT-38: hapus buku yang punya riwayat, harapan 204; buku hilang dari katalog; riwayat tetap di /loans/me
+B=$(mkbook 1); L=$(loan $M $B); ret $L $M > /dev/null
+code DELETE /books/$B $ADMIN_TOKEN
+curl -s $BASE/books -H "Authorization: Bearer $M" | node -pe "'di katalog: '+JSON.parse(require('fs').readFileSync(0,'utf8')).some(b=>b.id===$B)"
+curl -s $BASE/loans/me -H "Authorization: Bearer $M" | node -pe "'riwayat: '+JSON.stringify(JSON.parse(require('fs').readFileSync(0,'utf8')).find(l=>l.id===$L).book)"
+dbq "SELECT count(*) FROM loans WHERE book_id = $B"
+```
+
 ---
 
 ## 5. Rekap hasil dan pengesahan
 
 | Ringkasan | Nilai |
 |---|---|
-| Jumlah skenario | 30 (UAT-00..UAT-29) |
-| Lulus | 30 |
+| Jumlah skenario | 39 (UAT-00..UAT-38) |
+| Lulus | 39 |
 | Gagal | 0 |
-| Tanggal pelaksanaan | 2026-11-28 |
+| Tanggal pelaksanaan | 2026-11-28 (UAT-00..UAT-29), 2026-12-04 (UAT-30..UAT-38) |
 
-Uji otomatis pendukung: `npm test` (`tests/api.test.ts`). Hasil pada 2026-11-28: 16 tes, 5 suite, 16 lulus, 0 gagal. Kolom "Hasil aktual" diisi dari satu kali menjalankan skrip curl bagian 4 oleh pengembang pada 2026-11-28, terhadap database yang baru di-setup. Ini simulasi UAT. Perwakilan pengguna dan penyetuju adalah tokoh fiktif, jadi tidak ada sesi UAT bersama pengguna sungguhan.
+Uji otomatis pendukung: `npm test` (`tests/api.test.ts`). Hasil pada 2026-11-28: 16 tes, 5 suite, 16 lulus, 0 gagal. Hasil pada 2026-12-04, setelah perbaikan isu SRS v2.0: 25 tes, 6 suite, 25 lulus, 0 gagal. UAT-30..UAT-38 dijalankan sekali dengan skrip 4.9 terhadap database lokal pada 2026-12-04. Kolom "Hasil aktual" diisi dari satu kali menjalankan skrip curl bagian 4 oleh pengembang pada 2026-11-28, terhadap database yang baru di-setup. Ini simulasi UAT. Perwakilan pengguna dan penyetuju adalah tokoh fiktif, jadi tidak ada sesi UAT bersama pengguna sungguhan.
 
 | Peran | Nama | Tanda tangan | Tanggal |
 |---|---|---|---|

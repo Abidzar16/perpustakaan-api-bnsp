@@ -10,7 +10,8 @@ Daftar dokumen bukti:
 
 | Dokumen | Isi |
 |---|---|
-| [01-srs.md](01-srs.md) | Spesifikasi kebutuhan (SRS) |
+| [01-srs.md](01-srs.md) | Spesifikasi kebutuhan (SRS) v2.0 |
+| [diagram/](diagram/) | Diagram UML SRS: sumber PlantUML (`.puml`) dan gambar (`.png`, `.svg`) |
 | [02-arsitektur.md](02-arsitektur.md) | Rancangan arsitektur |
 | [03-review-kebutuhan.md](03-review-kebutuhan.md) | Review kebutuhan |
 | [04-validasi-uat.md](04-validasi-uat.md) | Validasi, prototipe, UAT |
@@ -24,10 +25,10 @@ Daftar dokumen bukti:
 | KUK | Bunyi singkat | Bukti | Cara menunjukkan saat asesmen |
 |---|---|---|---|
 | 1.1 | Template/standar SRS diidentifikasi | [01-srs.md](01-srs.md), bagian "1.5 Template dan standar yang dipakai" (IEEE 830 dan ISO/IEC/IEEE 29148) | Buka bagian 1.5. Sebut dua standar dan alasan memilihnya. |
-| 1.2 | Template disesuaikan dengan kebutuhan | [01-srs.md](01-srs.md), bagian "1.5", tabel "Adaptasi template" | Tunjukkan tabel adaptasi: bagian yang dipakai, digabung, dan dibuang beserta alasannya. |
-| 2.1 | Kebutuhan fungsional disusun | [01-srs.md](01-srs.md), bagian "3. Kebutuhan fungsional" (FR-01..FR-10, BR-01..BR-05) | Buka FR-07. Tunjukkan ID, aktor, input, proses, output, error, prioritas. |
-| 2.2 | Kebutuhan non-fungsional disusun | [01-srs.md](01-srs.md), bagian "4. Kebutuhan non-fungsional" (NFR-01..NFR-05) | Buka NFR-03. Tunjukkan kriteria terukur dan cara uji. |
-| 2.3 | Dokumen sesuai bagian-bagian standar | [01-srs.md](01-srs.md), daftar isi dan bagian 1-5 serta "6. Matriks keterlacakan" | Telusuri daftar isi dan cocokkan dengan bagian standar. |
+| 1.2 | Template disesuaikan dengan kebutuhan | [01-srs.md](01-srs.md), bagian "1.5", tabel keputusan per bagian standar | Tunjukkan tabel: bagian yang dipakai, dipisah, ditambah, dan dibuang beserta alasannya. |
+| 2.1 | Kebutuhan fungsional disusun | [01-srs.md](01-srs.md), bagian "3. Kebutuhan fungsional": 3.1 kebutuhan per fitur (FR-01..FR-12), 3.2 aturan bisnis (BR-01..BR-06), 3.3 spesifikasi use case (UC-01..UC-11) | Buka FR-07. Tunjukkan ID, prioritas, sumber, dan pernyataan "Sistem harus ..." tanpa detail proses, modul, atau teknis. Lalu buka UC-07 untuk alur interaksinya. |
+| 2.2 | Kebutuhan non-fungsional disusun | [01-srs.md](01-srs.md), bagian "4. Kebutuhan non-fungsional" (NFR-01..NFR-07) | Buka NFR-03. Tunjukkan kriteria terukur dan cara uji. |
+| 2.3 | Dokumen sesuai bagian-bagian standar | [01-srs.md](01-srs.md), bagian 1-5, "6. Model kebutuhan (diagram UML)" (use case, activity, sequence, class, component; sumber di [diagram/](diagram/)), "7. Matriks keterlacakan", dan "8. Isu terbuka dan penyelesaiannya" | Telusuri daftar isi dan cocokkan dengan bagian standar. Buka bagian 6 dan tunjukkan notasi UML tiap diagram. |
 
 ## Unit 2: J.62SAD00.011.1 - Merancang Struktur Perangkat Lunak
 
@@ -72,8 +73,8 @@ Bukti utama: [04-validasi-uat.md](04-validasi-uat.md).
 | 2.1 | Kriteria review lewat prototipe diidentifikasi | [04-validasi-uat.md](04-validasi-uat.md), bagian "2. Review melalui prototipe" (kriteria review) | Jelaskan mengapa Swagger UI (`/docs`, `src/openapi.ts`) dipakai sebagai prototipe. |
 | 2.2 | Review lewat prototipe dilaksanakan | [04-validasi-uat.md](04-validasi-uat.md), bagian "2" (sesi review). demo `/docs` | Buka `http://localhost:3000/docs` dan jalankan satu alur. |
 | 2.3 | Review prototipe didokumentasikan | [04-validasi-uat.md](04-validasi-uat.md), bagian "2" (tabel umpan balik dan hasil) | Tunjukkan umpan balik dan tindak lanjutnya. |
-| 3.1 | Skenario UAT disusun | [04-validasi-uat.md](04-validasi-uat.md), bagian "3. Skenario UAT" (UAT-01..) | Tunjukkan satu skenario: pra-kondisi, langkah, data uji, hasil diharapkan. |
-| 3.2 | Skrip UAT disusun | [04-validasi-uat.md](04-validasi-uat.md), bagian "4. Skrip UAT" (perintah curl) | Jalankan satu skrip curl langsung. |
+| 3.1 | Skenario UAT disusun | [04-validasi-uat.md](04-validasi-uat.md), bagian "3. Skenario UAT" (UAT-00..UAT-38) | Tunjukkan satu skenario: pra-kondisi, langkah, data uji, hasil diharapkan. |
+| 3.2 | Skrip UAT disusun | [04-validasi-uat.md](04-validasi-uat.md), bagian "4. Skrip UAT" (perintah curl; 4.9 untuk UAT-30..UAT-38) | Jalankan satu skrip curl langsung. |
 
 ## Unit 5: J.620100.021.02 - Menerapkan Akses Basis Data
 
@@ -112,7 +113,7 @@ Bukti utama: [05-komunikasi-proyek.md](05-komunikasi-proyek.md).
 
 | Unit | Bukti utama | Demo pendukung |
 |---|---|---|
-| J.62SAD00.008.1 | 01-srs.md | Buka SRS, FR-07, NFR-03 |
+| J.62SAD00.008.1 | 01-srs.md, diagram/ | Buka SRS: FR-07, UC-07, NFR-03, diagram bagian 6 |
 | J.62SAD00.011.1 | 02-arsitektur.md | Diagram arsitektur dan ERD |
 | J.62SAD00.009.1 | 03-review-kebutuhan.md | Tabel review dan temuan |
 | J.62SAD00.010.1 | 04-validasi-uat.md | Swagger `/docs`, skrip curl |
